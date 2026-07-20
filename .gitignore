@@ -1,1 +1,16 @@
 AGENT_SPEC_Android.md
+
+# Gradle
+.gradle/
+build/
+
+# Local configuration file (sdk path etc.)
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Log/OS files
+*.log
