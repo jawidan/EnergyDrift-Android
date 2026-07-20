@@ -30,13 +30,29 @@ import com.energydrift.android.core.ResultsLogger
 import com.energydrift.android.core.TestRunner
 import com.energydrift.android.core.TestScenario
 import com.energydrift.android.scenarios.IdleBaselineScenario
+import com.energydrift.android.scenarios.networking.ConcurrentGetScenario
+import com.energydrift.android.scenarios.networking.ImageDownloadScenario
+import com.energydrift.android.scenarios.networking.PostBatchScenario
+import com.energydrift.android.scenarios.networking.SequentialGetLargeScenario
+import com.energydrift.android.scenarios.networking.SequentialGetSmallScenario
 import com.energydrift.android.ui.theme.EnergyDriftAndroidTheme
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+/** One selectable scenario. Scenarios that call the library under test need the base URL, which
+ * is only known once the user has entered it, so construction is deferred to Run-click time. */
+private data class ScenarioEntry(val name: String, val create: (baseUrl: String) -> TestScenario)
 
-    // Scenario list for the current branch. `main` carries no library under test.
-    private val scenarios: List<TestScenario> = listOf(IdleBaselineScenario())
+// Scenario list for the current branch. `main` carries no library under test.
+private val SCENARIO_ENTRIES = listOf(
+    ScenarioEntry("idle_baseline") { IdleBaselineScenario() },
+    ScenarioEntry("sequential_get_small") { baseUrl -> SequentialGetSmallScenario(baseUrl) },
+    ScenarioEntry("sequential_get_large") { baseUrl -> SequentialGetLargeScenario(baseUrl) },
+    ScenarioEntry("post_batch") { baseUrl -> PostBatchScenario(baseUrl) },
+    ScenarioEntry("concurrent_get") { baseUrl -> ConcurrentGetScenario(baseUrl) },
+    ScenarioEntry("image_download") { baseUrl -> ImageDownloadScenario(baseUrl) },
+)
+
+class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +65,6 @@ class MainActivity : ComponentActivity() {
             EnergyDriftAndroidTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     HarnessScreen(
-                        scenarios = scenarios,
                         settingsStore = settingsStore,
                         modifier = Modifier.padding(innerPadding)
                     )
@@ -61,14 +76,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun HarnessScreen(
-    scenarios: List<TestScenario>,
     settingsStore: SettingsStore,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var selectedScenario by remember { mutableStateOf(scenarios.first()) }
+    var selectedEntry by remember { mutableStateOf(SCENARIO_ENTRIES.first()) }
     var iterationsText by remember { mutableStateOf("30") }
     var baseUrl by remember { mutableStateOf(settingsStore.baseUrl) }
     var isRunning by remember { mutableStateOf(false) }
@@ -84,14 +98,14 @@ private fun HarnessScreen(
         Text("EnergyDrift", style = MaterialTheme.typography.headlineSmall)
 
         Text("Scenario", style = MaterialTheme.typography.titleSmall)
-        scenarios.forEach { scenario ->
+        SCENARIO_ENTRIES.forEach { entry ->
             Row {
                 RadioButton(
-                    selected = selectedScenario.scenarioName == scenario.scenarioName,
-                    onClick = { selectedScenario = scenario },
+                    selected = selectedEntry.name == entry.name,
+                    onClick = { selectedEntry = entry },
                     enabled = !isRunning
                 )
-                Text(scenario.scenarioName)
+                Text(entry.name)
             }
         }
 
@@ -117,17 +131,18 @@ private fun HarnessScreen(
             enabled = !isRunning,
             onClick = {
                 val iterations = iterationsText.toIntOrNull() ?: 30
+                val scenario = selectedEntry.create(baseUrl)
                 isRunning = true
                 progressText = "0/$iterations"
                 doneMessage = ""
                 scope.launch {
                     val logger = ResultsLogger(
                         context = context,
-                        library = selectedScenario.libraryName,
-                        version = selectedScenario.libraryVersion
+                        library = scenario.libraryName,
+                        version = scenario.libraryVersion
                     )
                     TestRunner(context).run(
-                        scenario = selectedScenario,
+                        scenario = scenario,
                         iterations = iterations,
                         resultsLogger = logger,
                         onProgress = { completed, total -> progressText = "$completed/$total" }
